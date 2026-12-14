@@ -157,8 +157,11 @@ if (-not $SkipFrontend) {
     Push-Location -LiteralPath $frontendDir
     try {
         if ($ForceInstall -or -not (Test-Path -LiteralPath (Join-Path $frontendDir 'node_modules') -PathType Container)) {
-            Write-Host "    $Npm install --no-audit --no-fund"
-            & $Npm install --no-audit --no-fund
+            # v2.2.1: some deps (plyr) run "npx only-allow pnpm" in install scripts,
+            # which fails on Windows even with the upstream package-lock.json.
+            # Their postinstall steps are not needed for `vite build`.
+            Write-Host "    $Npm install --ignore-scripts --no-audit --no-fund"
+            & $Npm install --ignore-scripts --no-audit --no-fund
             if ($LASTEXITCODE -ne 0) { throw "npm install failed (exit $LASTEXITCODE)" }
         }
         else {
@@ -170,8 +173,15 @@ if (-not $SkipFrontend) {
         $savedSkipTypecheck = [System.Environment]::GetEnvironmentVariable('SKIP_TYPECHECK')
         try {
             [System.Environment]::SetEnvironmentVariable('SKIP_TYPECHECK', '1', 'Process')
-            Write-Host "    $Npm exec -- vite build"
-            & $Npm exec -- vite build
+            # v2.2.1: `npm exec -- vite build` resolves to npx, which is a PowerShell
+            # stub on this host and fails when npm launches it via cmd.exe.
+            # Run the installed vite entry point with Node directly instead.
+            $viteJs = Join-Path $frontendDir 'node_modules\vite\bin\vite.js'
+            if (-not (Test-Path -LiteralPath $viteJs -PathType Leaf)) {
+                throw "vite not installed: $viteJs"
+            }
+            Write-Host "    node node_modules/vite/bin/vite.js build"
+            & node $viteJs build
             if ($LASTEXITCODE -ne 0) { throw "vite build failed (exit $LASTEXITCODE)" }
         }
         finally {

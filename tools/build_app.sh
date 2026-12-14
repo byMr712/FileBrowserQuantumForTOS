@@ -117,16 +117,21 @@ if [ "$SKIP_FRONTEND" != "1" ]; then
     [ -f "$FRONTEND_DIR/package.json" ] || { echo "Error: frontend sources not found: $FRONTEND_DIR" >&2; exit 1; }
 
     if [ "$FORCE_INSTALL" = "1" ] || [ ! -d "$FRONTEND_DIR/node_modules" ]; then
-        echo "    $NPM install --no-audit --no-fund"
-        ( cd "$FRONTEND_DIR" && "$NPM" install --no-audit --no-fund )
+        # v2.2.1: some deps run "npx only-allow pnpm" in install scripts, which
+        # fails on Windows; their postinstall steps are not needed for vite build.
+        echo "    $NPM install --ignore-scripts --no-audit --no-fund"
+        ( cd "$FRONTEND_DIR" && "$NPM" install --ignore-scripts --no-audit --no-fund )
     else
         ok_line "node_modules present (FORCE_INSTALL=1 to reinstall)"
     fi
 
     # v2.2.0+: "build:docker" uses a Unix env prefix (SKIP_TYPECHECK=1 vite build),
-    # which fails via cmd.exe on Windows. Call the local vite binary directly.
-    echo "    SKIP_TYPECHECK=1 $NPM exec -- vite build"
-    ( cd "$FRONTEND_DIR" && SKIP_TYPECHECK=1 "$NPM" exec -- vite build )
+    # which fails via cmd.exe on Windows. Call the local vite entry point with Node
+    # directly (v2.2.1: npm exec resolves to npx, which is broken on some hosts).
+    VITE_JS="$FRONTEND_DIR/node_modules/vite/bin/vite.js"
+    [ -f "$VITE_JS" ] || { echo "Error: vite not installed: $VITE_JS" >&2; exit 1; }
+    echo "    SKIP_TYPECHECK=1 node node_modules/vite/bin/vite.js build"
+    ( cd "$FRONTEND_DIR" && SKIP_TYPECHECK=1 node node_modules/vite/bin/vite.js build )
 
     # Before v2.2.0 vite wrote to backend/internal/web/dist; since v2.2.0 it writes
     # to frontend/dist, which upstream then copies to backend/internal/web/dist.
